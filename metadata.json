@@ -1,0 +1,8 @@
+{
+  "name": "Digital Course Smart Agent",
+  "description": "An internationalized, modern, flat-style intelligent workbench supporting the full lifecycle of university curriculum planning, knowledge graph construction, teaching resource generation, and adaptive learning pathways.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
