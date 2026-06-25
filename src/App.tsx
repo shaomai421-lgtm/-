@@ -6,6 +6,7 @@ import KnowledgeGraphSection from "./components/KnowledgeGraphSection";
 import LearningPathSection from "./components/LearningPathSection";
 import ChatSection from "./components/ChatSection";
 import ResourcesSection from "./components/ResourcesSection";
+import HomeworkSection from "./components/HomeworkSection";
 import { 
   Compass, 
   Menu, 
@@ -24,7 +25,8 @@ import {
   Sparkles,
   ArrowRight,
   BookMarked,
-  FolderOpen
+  FolderOpen,
+  ClipboardCheck
 } from "lucide-react";
 import { motion, AnimatePresence } from "motion/react";
 
@@ -70,18 +72,19 @@ export default function App() {
     
     switch (activeMenu) {
       case "dashboard":
-        return <DashboardSection language={language} courseTitle={courseTitle} />;
+        return <DashboardSection language={language} courseTitle={courseTitle} role={userIdType} />;
       case "syllabus":
-        return <SyllabusSection language={language} courseTitle={courseTitle} />;
+        return <SyllabusSection language={language} courseTitle={courseTitle} role={userIdType} />;
       case "graph":
         return (
           <KnowledgeGraphSection 
             language={language} 
             courseTitle={courseTitle} 
+            role={userIdType}
           />
         );
       case "learningPath":
-        return <LearningPathSection language={language} courseTitle={courseTitle} />;
+        return <LearningPathSection language={language} courseTitle={courseTitle} role={userIdType} />;
       case "resources":
         return (
           <ResourcesSection 
@@ -98,8 +101,25 @@ export default function App() {
             role={userIdType} 
           />
         );
+      case "homework":
+        return (
+          <HomeworkSection 
+            language={language} 
+            courseTitle={courseTitle} 
+            role={userIdType} 
+          />
+        );
+      case "classPractice":
+        return (
+          <HomeworkSection 
+            language={language} 
+            courseTitle={courseTitle} 
+            role={userIdType} 
+            defaultTab="classPractice"
+          />
+        );
       default:
-        return <DashboardSection language={language} courseTitle={courseTitle} />;
+        return <DashboardSection language={language} courseTitle={courseTitle} role={userIdType} />;
     }
   };
 
@@ -324,6 +344,35 @@ export default function App() {
               >
                 <Bot className="h-4 w-4" />
                 {t.menuCopilot}
+              </button>
+
+              <button
+                onClick={() => setActiveMenu("classPractice")}
+                className={`w-full text-left p-2.5 rounded-r-lg text-xs font-bold font-sans flex items-center gap-2.5 transition-all border-l-4 ${
+                  activeMenu === "classPractice"
+                    ? "bg-blue-50 text-blue-700 border-blue-600"
+                    : "text-slate-600 hover:bg-slate-50 hover:text-slate-900 border-l-transparent"
+                }`}
+              >
+                <Flame className="h-4 w-4 text-orange-500 animate-pulse" />
+                <span className="flex items-center gap-1">
+                  {t.menuClassPractice}
+                  <span className="text-[8px] bg-red-100 text-red-600 border border-red-200 px-1 py-0.2 rounded font-extrabold uppercase scale-90 origin-left">
+                    Live
+                  </span>
+                </span>
+              </button>
+
+              <button
+                onClick={() => setActiveMenu("homework")}
+                className={`w-full text-left p-2.5 rounded-r-lg text-xs font-bold font-sans flex items-center gap-2.5 transition-all border-l-4 ${
+                  activeMenu === "homework"
+                    ? "bg-blue-50 text-blue-700 border-blue-600"
+                    : "text-slate-600 hover:bg-slate-50 hover:text-slate-900 border-l-transparent"
+                }`}
+              >
+                <ClipboardCheck className="h-4 w-4" />
+                {t.menuHomework}
               </button>
             </div>
 

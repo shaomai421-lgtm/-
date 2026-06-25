@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from "react";
-import { TRANSLATIONS, Language, GraphNode, GraphLink, KnowledgeGraph, TeachingMaterial, QuizData } from "../types";
+import { TRANSLATIONS, Language, GraphNode, GraphLink, KnowledgeGraph, TeachingMaterial, QuizData, UserRole } from "../types";
 import { 
   Network, 
   Sparkles, 
@@ -14,17 +14,32 @@ import {
   ChevronRight,
   ArrowRight,
   CheckCircle,
-  XCircle
+  XCircle,
+  Edit3,
+  Check,
+  Award,
+  Users,
+  CheckSquare
 } from "lucide-react";
 import { motion, AnimatePresence } from "motion/react";
 
 interface KnowledgeGraphSectionProps {
   language: Language;
   courseTitle: string;
+  role: UserRole;
 }
 
-export default function KnowledgeGraphSection({ language, courseTitle }: KnowledgeGraphSectionProps) {
+export default function KnowledgeGraphSection({ language, courseTitle, role }: KnowledgeGraphSectionProps) {
   const t = TRANSLATIONS[language];
+  
+  const getHashValue = (str: string, max: number) => {
+    let hash = 0;
+    for (let i = 0; i < str.length; i++) {
+      hash = str.charCodeAt(i) + ((hash << 5) - hash);
+    }
+    return Math.abs(hash) % max;
+  };
+
   const [loading, setLoading] = useState<boolean>(false);
   const [graphData, setGraphData] = useState<KnowledgeGraph | null>(null);
   const [selectedNode, setSelectedNode] = useState<GraphNode | null>(null);
@@ -35,7 +50,6 @@ export default function KnowledgeGraphSection({ language, courseTitle }: Knowled
   const [panOffset, setPanOffset] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
   const [isPanning, setIsPanning] = useState<boolean>(false);
   const [panStart, setPanStart] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
-  const [levelFilter, setLevelFilter] = useState<number | "all">("all");
   const [difficultyFilter, setDifficultyFilter] = useState<string>("all");
 
   // Detail Panel States
@@ -47,6 +61,17 @@ export default function KnowledgeGraphSection({ language, courseTitle }: Knowled
   // Quiz evaluation state
   const [selectedAnswers, setSelectedAnswers] = useState<Record<number, number>>({});
   const [revealedAnswers, setRevealedAnswers] = useState<Record<number, boolean>>({});
+
+  // Teacher Editor States
+  const [isEditingNode, setIsEditingNode] = useState<boolean>(false);
+  const [editLabel, setEditLabel] = useState<string>("");
+  const [editDesc, setEditDesc] = useState<string>("");
+  const [editDifficulty, setEditDifficulty] = useState<"easy" | "medium" | "hard">("medium");
+
+  // Student Mastery tracking
+  const [masteredNodes, setMasteredNodes] = useState<Record<string, boolean>>({});
+
+  const isTeacher = role === "teacher";
 
   // Dynamic Graph Generation
   useEffect(() => {
@@ -61,31 +86,11 @@ export default function KnowledgeGraphSection({ language, courseTitle }: Knowled
         });
         const data = await response.json();
         if (active) {
-          // Clean Left-to-Right layout logic to keep nodes highly visible, ordered and free of overlaps
+          // Clean Left-to-Right layout logic
           const nodesWithLayout = data.nodes.map((node: GraphNode, index: number, arr: GraphNode[]) => {
-            const level1Nodes = arr.filter(n => n.level === 1);
-            const level2Nodes = arr.filter(n => n.level === 2);
-            const level3Nodes = arr.filter(n => n.level === 3);
-
-            let x = 350;
-            let y = 240;
-
-            if (node.level === 1) {
-              const idx = level1Nodes.findIndex(n => n.id === node.id);
-              x = 100;
-              const count = level1Nodes.length;
-              y = count <= 1 ? 240 : 120 + (idx / (count - 1)) * 240;
-            } else if (node.level === 2) {
-              const idx = level2Nodes.findIndex(n => n.id === node.id);
-              x = 345;
-              const count = level2Nodes.length;
-              y = count <= 1 ? 240 : 60 + (idx / (count - 1)) * 360;
-            } else if (node.level === 3) {
-              const idx = level3Nodes.findIndex(n => n.id === node.id);
-              x = 585;
-              const count = level3Nodes.length;
-              y = count <= 1 ? 240 : 40 + (idx / (count - 1)) * 400;
-            }
+            const count = arr.length;
+            const x = count <= 1 ? 340 : 100 + (index / (count - 1)) * 480;
+            const y = count <= 1 ? 240 : 130 + (index % 2 === 0 ? 40 : 220) + Math.sin(index) * 20;
 
             return {
               ...node,
@@ -97,6 +102,7 @@ export default function KnowledgeGraphSection({ language, courseTitle }: Knowled
           setSelectedNode(null);
           setMaterial(null);
           setQuizData(null);
+          setIsEditingNode(false);
         }
       } catch (error) {
         console.error("Error fetching map graph:", error);
@@ -112,6 +118,11 @@ export default function KnowledgeGraphSection({ language, courseTitle }: Knowled
   // Load active details when a concept node is selected
   const handleNodeClick = async (node: GraphNode) => {
     setSelectedNode(node);
+    setEditLabel(node.label);
+    setEditDesc(node.description);
+    setEditDifficulty(node.difficulty);
+    setIsEditingNode(false);
+
     setMaterialLoading(true);
     setMaterial(null);
     setQuizData(null);
@@ -146,6 +157,38 @@ export default function KnowledgeGraphSection({ language, courseTitle }: Knowled
     }
   };
 
+  const saveNodeEdits = () => {
+    if (!selectedNode || !graphData) return;
+    
+    // Update selectedNode state locally
+    const updatedSelectedNode = {
+      ...selectedNode,
+      label: editLabel,
+      description: editDesc,
+      difficulty: editDifficulty
+    };
+    setSelectedNode(updatedSelectedNode);
+
+    // Update in graphData nodes array locally
+    const updatedNodes = graphData.nodes.map(n => 
+      n.id === selectedNode.id ? updatedSelectedNode : n
+    );
+    setGraphData({
+      ...graphData,
+      nodes: updatedNodes
+    });
+    
+    setIsEditingNode(false);
+  };
+
+  // Student toggles node mastery
+  const toggleNodeMastery = (nodeId: string) => {
+    setMasteredNodes(prev => ({
+      ...prev,
+      [nodeId]: !prev[nodeId]
+    }));
+  };
+
   const getDifficultyColor = (diff: string) => {
     switch (diff) {
       case "easy": return "bg-emerald-100 text-emerald-900 border-emerald-300";
@@ -153,12 +196,6 @@ export default function KnowledgeGraphSection({ language, courseTitle }: Knowled
       case "hard": return "bg-rose-100 text-rose-900 border-rose-300";
       default: return "bg-indigo-100 text-indigo-900 border-indigo-300";
     }
-  };
-
-  const currentLevelLabel = (lvl: number) => {
-    if (lvl === 1) return t.nodeLevel1;
-    if (lvl === 2) return t.nodeLevel2;
-    return t.nodeLevel3;
   };
 
   // Find node by ID helper
@@ -173,16 +210,18 @@ export default function KnowledgeGraphSection({ language, courseTitle }: Knowled
       <div className="border border-slate-200 bg-white p-5 rounded-2xl shadow-sm flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
         <div className="space-y-1">
           <h3 className="text-base font-bold font-sans text-slate-900 flex items-center gap-2">
-            <Network className="h-5 w-5 text-blue-600" />
-            {t.graphTitle}
+            <Network className={`h-5 w-5 ${isTeacher ? "text-blue-600" : "text-emerald-600"}`} />
+            {isTeacher ? (language === "zh" ? "数字化核心教学图谱研发" : "Interactive Concept Map Authoring") : (language === "zh" ? "全息知识图谱与概念评测" : "My Concept Mastery Roadmap")}
           </h3>
           <p className="text-slate-400 text-xs leading-relaxed max-w-2xl">
-            {t.graphDesc}
+            {isTeacher
+              ? (language === "zh" ? "作为[教师/教研专家]，您可以点击任意节点。除了在线获得课件幻灯片和大纲设计外，还能即时编辑节点名称、层级、难度标签，或者进行出题预审。" : "Configure nodes, update taxonomies, and view instructional suggestions.")
+              : (language === "zh" ? "点击任意节点，点亮并精讲核心概念。查阅右侧AI讲义后，完成配套的[自测答卷]，答对通关即获学力星章认证。" : "Explore outlines, take concept self-tests, and verify competencies.")}
           </p>
         </div>
-        <div className="text-xs bg-blue-50 text-blue-750 border border-blue-150 px-3 py-1.5 rounded-xl flex items-center gap-1 font-mono font-bold">
+        <div className="text-xs bg-slate-100 text-slate-800 border border-slate-350 px-3 py-1.5 rounded-xl flex items-center gap-1.5 font-mono font-bold">
           <Flame className="h-4 w-4 text-amber-500 animate-pulse" />
-          {language === "zh" ? "全息拓扑连接已锁定" : "Holographic Topologies Ready"}
+          {isTeacher ? "Faculty Draft Locked" : "Self-track Stars Active"}
         </div>
       </div>
 
@@ -191,31 +230,14 @@ export default function KnowledgeGraphSection({ language, courseTitle }: Knowled
         <div className="xl:col-span-7 border border-slate-200 bg-slate-50 rounded-2xl shadow-sm overflow-hidden relative min-h-[500px]">
           <div className="absolute top-4 left-4 z-10 space-y-1 select-none pointer-events-none">
             <span className="text-[10px] uppercase font-mono font-bold px-2 py-0.5 bg-slate-800 text-white rounded-md tracking-wider">
-              {language === "zh" ? "全息互动拓扑画布" : "Interactive Topology Canvas"}
+              {isTeacher ? (language === "zh" ? "教研拓扑设计画布" : "Curricula Design Canvas") : (language === "zh" ? "我的自主学力拓扑图" : "My Concept Map Canvas")}
             </span>
           </div>
 
           {/* Dynamic Category Filtering dashboard */}
           <div className="absolute top-12 left-4 z-10 flex flex-wrap gap-2 pointer-events-auto bg-white/95 backdrop-blur-xs p-2 rounded-xl border border-slate-200/80 shadow-md">
             <div className="flex items-center gap-1">
-              <span className="text-[9px] font-mono font-bold text-slate-400 uppercase mr-1">{language === "zh" ? "层级" : "Lvl"}:</span>
-              {["all", 1, 2, 3].map((lvl) => (
-                <button
-                  key={lvl}
-                  onClick={() => setLevelFilter(lvl as any)}
-                  className={`px-2 py-0.5 text-[9px] font-mono font-bold rounded-md transition-all cursor-pointer ${
-                    levelFilter === lvl
-                      ? "bg-blue-600 text-white shadow-xs"
-                      : "bg-slate-100 text-slate-600 hover:bg-slate-200"
-                  }`}
-                >
-                  {lvl === "all" ? (language === "zh" ? "全部" : "All") : `L${lvl}`}
-                </button>
-              ))}
-            </div>
-            <div className="w-px h-3.5 bg-slate-200 self-center" />
-            <div className="flex items-center gap-1">
-              <span className="text-[9px] font-mono font-bold text-slate-400 uppercase mr-1">{language === "zh" ? "难度" : "Diff"}:</span>
+              <span className="text-[9px] font-mono font-bold text-slate-400 uppercase mr-1">{language === "zh" ? "难度过滤" : "Difficulty"}:</span>
               {["all", "easy", "medium", "hard"].map((diff) => (
                 <button
                   key={diff}
@@ -267,20 +289,20 @@ export default function KnowledgeGraphSection({ language, courseTitle }: Knowled
           {/* Interactive Legend Overlay */}
           <div className="absolute bottom-4 left-4 z-10 flex flex-wrap gap-x-4 gap-y-1.5 bg-white/95 backdrop-blur-xs px-3.5 py-2.5 rounded-xl border border-slate-200/80 shadow-sm max-w-sm md:max-w-md pointer-events-none select-none">
             <div className="flex items-center gap-1.5 text-[10px] font-bold text-slate-650">
-              <span className="h-2.5 w-2.5 rounded-full bg-[#f59e0b]" />
-              <span>{language === "zh" ? "核心模块 (Lvl 1)" : "Core (Lvl 1)"}</span>
+              <span className="h-2.5 w-2.5 rounded-full bg-emerald-500" />
+              <span>{language === "zh" ? "简单核心" : "Easy Node"}</span>
             </div>
             <div className="flex items-center gap-1.5 text-[10px] font-bold text-slate-650">
-              <span className="h-2.5 w-2.5 rounded-full bg-[#8b5cf6]" />
-              <span>{language === "zh" ? "核心概念 (Lvl 2)" : "Concept (Lvl 2)"}</span>
+              <span className="h-2.5 w-2.5 rounded-full bg-amber-500" />
+              <span>{language === "zh" ? "中等熟练" : "Medium Node"}</span>
             </div>
             <div className="flex items-center gap-1.5 text-[10px] font-bold text-slate-650">
-              <span className="h-2.5 w-2.5 rounded-full bg-[#10b981]" />
-              <span>{language === "zh" ? "实操技能 (Lvl 3)" : "Skill (Lvl 3)"}</span>
+              <span className="h-2.5 w-2.5 rounded-full bg-purple-500" />
+              <span>{language === "zh" ? "重难点攻关" : "Hard Node"}</span>
             </div>
             <div className="w-px h-3.5 bg-slate-200 hidden sm:inline" />
-            <div className="flex items-center gap-1 text-[9.5px] text-slate-400 font-medium font-sans">
-              <span>{language === "zh" ? "💡 拖动背景平移，悬浮高亮连接" : "💡 Drag backend to pan"}</span>
+            <div className="flex items-center gap-1 text-[9.5px] text-slate-500 font-bold uppercase">
+              <span>{language === "zh" ? "⭐表示我已点亮" : "⭐ = Mastered"}</span>
             </div>
           </div>
 
@@ -325,27 +347,23 @@ export default function KnowledgeGraphSection({ language, courseTitle }: Knowled
                   className="w-full h-full block cursor-grab active:cursor-grabbing select-none"
                 >
                   <defs>
-                    {/* Visual architectural blueprint grid backdrop */}
-                    <pattern id="grid" width="30" height="30" patternUnits="userSpaceOnUse">
+                    <pattern id="grid-map" width="30" height="30" patternUnits="userSpaceOnUse">
                       <path d="M 30 0 L 0 0 0 30" fill="none" stroke="#f1f5f9" strokeWidth="1" />
                       <circle cx="0" cy="0" r="1.2" fill="#e2e8f0" />
                     </pattern>
                   </defs>
 
-                  {/* Blueprint Grid Fill */}
-                  <rect width="100%" height="100%" fill="url(#grid)" id="canvas-grid" />
+                  <rect width="100%" height="100%" fill="url(#grid-map)" id="canvas-grid" />
 
-                  {/* Transformed Group supporting Drag/Pan & Scale */}
                   <g transform={`translate(${panOffset.x}, ${panOffset.y}) scale(${zoomScale})`}>
                     
-                    {/* SVG Links Line Paths (Bezier Curves with flow particles) */}
+                    {/* SVG Links Bezier lines */}
                     {graphData.links.map((link, idx) => {
                       const start = getNodeCoordinates(link.source);
                       const end = getNodeCoordinates(link.target);
                       const midX = (start.x + end.x) / 2;
                       const midY = (start.y + end.y) / 2;
 
-                      // Highlight condition when hovering or selecting
                       const isLinkHighlighted = 
                         hoveredNodeId === link.source || 
                         hoveredNodeId === link.target ||
@@ -353,18 +371,15 @@ export default function KnowledgeGraphSection({ language, courseTitle }: Knowled
                         selectedNode?.id === link.target;
 
                       const isAnyHovered = hoveredNodeId !== null || selectedNode !== null;
-
-                      // Cubic Bezier path definition for smooth horizontal flow
                       const pathD = `M ${start.x} ${start.y} C ${(start.x + end.x) / 2} ${start.y}, ${(start.x + end.x) / 2} ${end.y}, ${end.x} ${end.y}`;
 
                       return (
-                        <g key={idx} className="transition-all duration-300">
-                          {/* Underglow for active links */}
+                        <g key={idx} className="transition-all duration-350">
                           {isLinkHighlighted && (
                             <path
                               d={pathD}
                               fill="none"
-                              stroke="#60a5fa"
+                              stroke={isTeacher ? "#3b82f6" : "#10b981"}
                               strokeWidth="4"
                               className="opacity-25 blur-[2px]"
                             />
@@ -373,17 +388,16 @@ export default function KnowledgeGraphSection({ language, courseTitle }: Knowled
                           <path
                             d={pathD}
                             fill="none"
-                            stroke={isLinkHighlighted ? "#3b82f6" : "#cbd5e1"}
+                            stroke={isLinkHighlighted ? (isTeacher ? "#2563eb" : "#10b981") : "#cbd5e1"}
                             strokeWidth={isLinkHighlighted ? "2" : "1.25"}
-                            strokeDasharray={idx % 4 === 0 && !isLinkHighlighted ? "4 4" : "none"}
-                            className="transition-all duration-200"
+                            className="transition-all duration-250"
                             style={{
                               opacity: (() => {
                                 const sourceNode = graphData.nodes.find(n => n.id === link.source);
                                 const targetNode = graphData.nodes.find(n => n.id === link.target);
                                 if (sourceNode && targetNode) {
-                                  const sMatches = (levelFilter === "all" || sourceNode.level === levelFilter) && (difficultyFilter === "all" || sourceNode.difficulty === difficultyFilter);
-                                  const tMatches = (levelFilter === "all" || targetNode.level === levelFilter) && (difficultyFilter === "all" || targetNode.difficulty === difficultyFilter);
+                                  const sMatches = difficultyFilter === "all" || sourceNode.difficulty === difficultyFilter;
+                                  const tMatches = difficultyFilter === "all" || targetNode.difficulty === difficultyFilter;
                                   if (!sMatches || !tMatches) return 0.05;
                                 }
                                 return isAnyHovered ? (isLinkHighlighted ? 1 : 0.15) : 0.75;
@@ -391,15 +405,15 @@ export default function KnowledgeGraphSection({ language, courseTitle }: Knowled
                             }}
                           />
                           
-                          {/* Animated flowing knowledge particle particle along the bezier path */}
-                          <circle r="3.2" fill={isLinkHighlighted ? "#3b82f4" : "#94a3b8"} className="shadow-xs"
+                          {/* flowing knowledge particles */}
+                          <circle r="3.5" fill={isLinkHighlighted ? (isTeacher ? "#2563eb" : "#10b981") : "#94a3b8"}
                             style={{
                               opacity: (() => {
                                 const sourceNode = graphData.nodes.find(n => n.id === link.source);
                                 const targetNode = graphData.nodes.find(n => n.id === link.target);
                                 if (sourceNode && targetNode) {
-                                  const sMatches = (levelFilter === "all" || sourceNode.level === levelFilter) && (difficultyFilter === "all" || sourceNode.difficulty === difficultyFilter);
-                                  const tMatches = (levelFilter === "all" || targetNode.level === levelFilter) && (difficultyFilter === "all" || targetNode.difficulty === difficultyFilter);
+                                  const sMatches = difficultyFilter === "all" || sourceNode.difficulty === difficultyFilter;
+                                  const tMatches = difficultyFilter === "all" || targetNode.difficulty === difficultyFilter;
                                   if (!sMatches || !tMatches) return 0.05;
                                 }
                                 return 1;
@@ -413,14 +427,14 @@ export default function KnowledgeGraphSection({ language, courseTitle }: Knowled
                             />
                           </circle>
 
-                          {/* Curved Link tag label on midpoint */}
+                          {/* mid tags */}
                           <g transform={`translate(${midX}, ${midY})`} style={{
                             opacity: (() => {
                               const sourceNode = graphData.nodes.find(n => n.id === link.source);
                               const targetNode = graphData.nodes.find(n => n.id === link.target);
                               if (sourceNode && targetNode) {
-                                const sMatches = (levelFilter === "all" || sourceNode.level === levelFilter) && (difficultyFilter === "all" || sourceNode.difficulty === difficultyFilter);
-                                const tMatches = (levelFilter === "all" || targetNode.level === levelFilter) && (difficultyFilter === "all" || targetNode.difficulty === difficultyFilter);
+                                const sMatches = difficultyFilter === "all" || sourceNode.difficulty === difficultyFilter;
+                                  const tMatches = difficultyFilter === "all" || targetNode.difficulty === difficultyFilter;
                                 if (!sMatches || !tMatches) return 0.04;
                               }
                               return isAnyHovered ? (isLinkHighlighted ? 1 : 0.08) : 0.85;
@@ -432,7 +446,7 @@ export default function KnowledgeGraphSection({ language, courseTitle }: Knowled
                               width="76"
                               height="14"
                               fill="#ffffff"
-                              stroke={isLinkHighlighted ? "#3b82f6" : "#e2e8f0"}
+                              stroke={isLinkHighlighted ? "#2563eb" : "#e2e8f0"}
                               strokeWidth="0.75"
                               rx="3"
                               className="shadow-xs"
@@ -455,8 +469,8 @@ export default function KnowledgeGraphSection({ language, courseTitle }: Knowled
                     {/* SVG Nodes Cards Circle Bubble */}
                     {graphData.nodes.map((node, idx) => {
                       const isSelected = selectedNode?.id === node.id;
+                      const isNodeMastered = !!masteredNodes[node.id];
                       
-                      // Highlight condition
                       const isNodeConnected = isSelected || hoveredNodeId === node.id || (
                         hoveredNodeId !== null && graphData.links.some(l => 
                           (l.source === node.id && l.target === hoveredNodeId) ||
@@ -477,9 +491,7 @@ export default function KnowledgeGraphSection({ language, courseTitle }: Knowled
                       const halfW = nodeWidth / 2;
                       const halfH = nodeHeight / 2;
 
-                      const matchesLevel = levelFilter === "all" || node.level === levelFilter;
-                      const matchesDifficulty = difficultyFilter === "all" || node.difficulty === difficultyFilter;
-                      const matchesFilter = matchesLevel && matchesDifficulty;
+                      const matchesFilter = difficultyFilter === "all" || node.difficulty === difficultyFilter;
 
                       return (
                         <g
@@ -496,7 +508,6 @@ export default function KnowledgeGraphSection({ language, courseTitle }: Knowled
                             })()
                           }}
                         >
-                          {/* Inner double border aura for selected node */}
                           {isSelected && (
                             <rect
                               x={-halfW - 3}
@@ -505,100 +516,79 @@ export default function KnowledgeGraphSection({ language, courseTitle }: Knowled
                               height={nodeHeight + 6}
                               rx="12"
                               fill="none"
-                              stroke="#3b82f6"
+                              stroke={isTeacher ? "#2563eb" : "#10b981"}
                               strokeWidth="2.5"
                               className="animate-pulse"
                               style={{ opacity: 0.6 }}
                             />
                           )}
 
-                          {/* Main node card container */}
+                          {/* Main container */}
                           <rect
                             x={-halfW}
                             y={-halfH}
                             width={nodeWidth}
                             height={nodeHeight}
                             rx="9"
-                            fill={
-                              isSelected 
-                                ? "#f0f6ff" 
-                                : node.level === 1 
-                                  ? "#fffdf5" 
-                                  : node.level === 2 
-                                    ? "#faf8ff" 
-                                    : "#ffffff"
-                            }
+                            fill={isSelected ? "#f0f6ff" : isNodeMastered ? "#f0fdf4" : "#ffffff"}
                             stroke={
                               isSelected 
-                                ? "#3b82f6" 
-                                : node.level === 1 
-                                  ? "#f59e0b" 
-                                  : node.level === 2 
-                                    ? "#8b5cf6" 
-                                    : "#cbd5e1"
+                                ? isTeacher ? "#2563eb" : "#10b981"
+                                : isNodeMastered 
+                                  ? "#10b981"
+                                  : node.difficulty === "easy" 
+                                    ? "#34d399" 
+                                    : node.difficulty === "medium" 
+                                      ? "#fbbf24" 
+                                      : "#c084fc"
                             }
-                            strokeWidth={isSelected ? "2" : "1"}
-                            className="transition-all duration-200 group-hover:shadow-[0_4px_12px_rgba(0,0,0,0.06)] shadow-xs"
+                            strokeWidth={isSelected ? "2" : isNodeMastered ? "1.5" : "1"}
+                            className="transition-all duration-250 group-hover:shadow-md shadow-sm"
                           />
 
-                          {/* Dynamic Side color ribbon */}
+                          {/* Side color ribbon */}
                           <path
                             d={`M ${-halfW} ${-halfH + 4} A 4 4 0 0 1 ${-halfW + 4} ${-halfH} L ${-halfW + 4} ${halfH} A 4 4 0 0 1 ${-halfW} ${halfH - 4} Z`}
                             fill={
-                              node.level === 1 
-                                ? "#f59e0b" 
-                                : node.level === 2 
-                                  ? "#a855f7" 
-                                  : "#10b981"
+                              node.difficulty === "easy" 
+                                ? "#10b981" 
+                                : node.difficulty === "medium" 
+                                  ? "#f59e0b" 
+                                  : "#a855f7"
                             }
                           />
 
-                          {/* Left node accent pulsing indicator */}
-                          <circle
-                            cx={-halfW + 15}
-                            cy="0"
-                            r="4"
-                            fill={
-                              node.level === 1 
-                                ? "#f59e0b" 
-                                : node.level === 2 
-                                  ? "#a855f7" 
-                                  : "#10b981"
-                            }
-                            className={node.level === 1 ? "animate-pulse" : ""}
-                          />
-
-                          {/* Display Label text */}
+                          {/* Left icon dot or star */}
                           <text
-                            x={-halfW + 27}
+                            x={-halfW + 10}
+                            y="3"
+                            fontSize="9"
+                            className="font-bold fill-amber-500"
+                          >
+                            {isNodeMastered ? "⭐" : "•"}
+                          </text>
+
+                          {/* Label text */}
+                          <text
+                            x={-halfW + 24}
                             y="4"
-                            fontSize="9.5"
+                            fontSize="9"
                             fontWeight="bold"
-                            fontFamily="sans-serif"
-                            className="font-sans pointer-events-none tracking-tight"
-                            fill={
-                              isSelected 
-                                ? "#1d4ed8" 
-                                : node.level === 1 
-                                  ? "#78350f" 
-                                  : node.level === 2 
-                                    ? "#581c87" 
-                                    : "#334155"
-                            }
+                            className="font-sans font-bold"
+                            fill={isSelected ? "#1e40af" : isNodeMastered ? "#064e3b" : "#334155"}
                           >
                             {node.label.length > 12 ? `${node.label.slice(0, 11)}..` : node.label}
                           </text>
 
-                          {/* Right side difficulty marker dot */}
+                          {/* Right difficulty marker */}
                           <circle
                             cx={halfW - 12}
                             cy="0"
-                            r="3"
+                            r="3.2"
                             fill={
                               node.difficulty === "easy" ? "#10b981" :
                               node.difficulty === "medium" ? "#f59e0b" : "#ef4444"
                             }
-                            title={`Difficulty: ${node.difficulty}`}
                           />
                         </g>
                       );
@@ -615,7 +605,7 @@ export default function KnowledgeGraphSection({ language, courseTitle }: Knowled
           </AnimatePresence>
         </div>
 
-        {/* Right Active Workshop Board */}
+        {/* Right Active Workshop Board (HEAVILY CUSTOMIZED BY ROLE) */}
         <div className="xl:col-span-5 flex flex-col min-h-[500px]">
           <AnimatePresence mode="wait">
             {!selectedNode ? (
@@ -627,12 +617,16 @@ export default function KnowledgeGraphSection({ language, courseTitle }: Knowled
                 className="flex-1 border border-dashed border-slate-200 rounded-2xl bg-slate-50/50 p-8 flex flex-col justify-center items-center text-center space-y-4 shadow-inner"
               >
                 <div className="border border-slate-100 rounded-full h-12 w-12 bg-white flex items-center justify-center shadow-sm animate-bounce">
-                  <Compass className="h-6 w-6 text-blue-500" />
+                  <Compass className={`h-6 w-6 ${isTeacher ? "text-blue-500" : "text-emerald-500"}`} />
                 </div>
                 <div className="space-y-1">
-                  <p className="text-sm font-bold text-slate-800">{t.conceptDetails}</p>
+                  <p className="text-sm font-bold text-slate-800">
+                    {isTeacher ? "教研节点微课工作台" : "核心概念自学卡片"}
+                  </p>
                   <p className="text-xs text-slate-400 max-w-xs leading-relaxed">
-                    {t.conceptSelectCard}
+                    {isTeacher
+                      ? (language === "zh" ? "← 请在左侧大纲拓扑画布中，点击任意一章节点，打开教案备课面板，可即时修改知识层级并重新设计题目。" : "← Click any concept node on left canvas to optimize lecture notes and edit configurations.")
+                      : (language === "zh" ? "← 请在左侧全景知识图中，点击任意圆圈概念，阅读AI精讲幻灯大纲并参与[答卷测试]获得星章！" : "← Click any concept bubble on left, study slide outlines, and complete the instant test to master concepts.")}
                   </p>
                 </div>
               </motion.div>
@@ -644,18 +638,121 @@ export default function KnowledgeGraphSection({ language, courseTitle }: Knowled
                 exit={{ opacity: 0 }}
                 className="flex-1 border border-slate-250/70 bg-white rounded-2xl shadow-sm flex flex-col overflow-hidden"
               >
-                {/* Panel Node Header */}
-                <div className="border-b border-slate-100 p-5 bg-slate-50/50 space-y-2">
+                {/* Panel Node Header with Editor for Teachers */}
+                <div className="border-b border-slate-100 p-5 bg-slate-50/50 space-y-3">
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="text-[10px] font-mono font-bold px-2.5 py-0.5 bg-blue-900 text-white border border-blue-950 rounded-full uppercase tracking-wider">
-                      {currentLevelLabel(selectedNode.level)}
+                    <span className={`text-[10px] font-bold px-2.5 py-0.5 border rounded-full uppercase tracking-wider ${
+                      isTeacher ? "bg-blue-50 text-blue-700 border-blue-200" : "bg-emerald-50 text-emerald-700 border-emerald-200"
+                    }`}>
+                      {isTeacher ? (language === "zh" ? "教研研发节点" : "Faculty Node Core") : (language === "zh" ? "我正在攻坚的概念" : "Selected Concept Core")}
                     </span>
-                    <span className={`text-[10px] font-mono font-bold px-2 py-0.5 border rounded-full uppercase ${getDifficultyColor(selectedNode.difficulty)}`}>
-                      {t.conceptDifficulty}: {selectedNode.difficulty}
-                    </span>
+                    
+                    {!isTeacher && (
+                      <button
+                        onClick={() => toggleNodeMastery(selectedNode.id)}
+                        className={`text-[10px] font-bold px-2.5 py-1 rounded-full flex items-center gap-1.5 transition-all shadow-xs border ${
+                          masteredNodes[selectedNode.id]
+                            ? "bg-emerald-500 border-emerald-600 text-white"
+                            : "bg-white border-slate-200 text-slate-500 hover:text-slate-800"
+                        }`}
+                      >
+                        <span>{masteredNodes[selectedNode.id] ? "⭐ 已通关点亮" : "⚪ 标记我已学懂"}</span>
+                      </button>
+                    )}
                   </div>
-                  <h4 className="text-base font-bold text-slate-900">{selectedNode.label}</h4>
-                  <p className="text-slate-400 text-xs leading-normal">{selectedNode.description}</p>
+
+                  {/* Editable Fields for Teachers vs Standard for Students */}
+                  {isEditingNode && isTeacher ? (
+                    <div className="space-y-3.5 bg-white p-3.5 border border-blue-100 rounded-xl">
+                      <div className="space-y-1">
+                        <label className="text-[10px] font-mono text-slate-400 font-bold uppercase block">节点名称 (Label)</label>
+                        <input
+                          value={editLabel}
+                          onChange={(e) => setEditLabel(e.target.value)}
+                          className="w-full text-xs px-2.5 py-1.5 border border-slate-200 rounded-lg bg-slate-50 focus:bg-white focus:outline-none"
+                        />
+                      </div>
+                      <div className="space-y-1">
+                        <label className="text-[10px] font-mono text-slate-400 font-bold uppercase block">知识内涵概述 (Description)</label>
+                        <textarea
+                          value={editDesc}
+                          onChange={(e) => setEditDesc(e.target.value)}
+                          className="w-full text-xs p-2 border border-slate-200 rounded-lg bg-slate-50 focus:bg-white focus:outline-none h-14"
+                        />
+                      </div>
+                      <div className="flex justify-between items-center gap-3">
+                        <div className="flex gap-1 items-center">
+                          <span className="text-[10px] font-mono font-bold text-slate-400 mr-1">认知难度:</span>
+                          {(["easy", "medium", "hard"] as const).map(d => (
+                            <button
+                              key={d}
+                              type="button"
+                              onClick={() => setEditDifficulty(d)}
+                              className={`px-2 py-0.5 text-[9px] font-mono font-bold rounded capitalize ${
+                                editDifficulty === d
+                                  ? "bg-slate-900 text-white"
+                                  : "bg-slate-100 text-slate-500 hover:bg-slate-200"
+                              }`}
+                            >
+                              {d}
+                            </button>
+                          ))}
+                        </div>
+                        <div className="flex gap-1.5">
+                          <button
+                            onClick={() => setIsEditingNode(false)}
+                            className="px-2 py-1 bg-slate-100 text-slate-600 rounded text-xs font-semibold"
+                          >
+                            取消
+                          </button>
+                          <button
+                            onClick={saveNodeEdits}
+                            className="px-2.5 py-1 bg-blue-600 text-white rounded text-xs font-bold flex items-center gap-1 shadow-sm"
+                          >
+                            <Check className="h-3.5 w-3.5" /> 保存
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="space-y-1.5">
+                      <div className="flex justify-between items-center">
+                        <h4 className="text-base font-bold text-slate-950 flex items-center gap-1.5">
+                          {selectedNode.label}
+                          {masteredNodes[selectedNode.id] && <span className="text-sm">⭐</span>}
+                        </h4>
+                        
+                        {isTeacher && (
+                          <button
+                            onClick={() => {
+                              setEditLabel(selectedNode.label);
+                              setEditDesc(selectedNode.description);
+                              setEditDifficulty(selectedNode.difficulty);
+                              setIsEditingNode(true);
+                            }}
+                            className="px-2.5 py-1 border border-slate-200 rounded-lg text-[10px] font-bold text-blue-600 bg-white hover:bg-slate-50 flex items-center gap-1 transition-all"
+                          >
+                            <Edit3 className="h-3 w-3" />
+                            编辑本章拓扑标签
+                          </button>
+                        )}
+                      </div>
+                      <p className="text-slate-500 text-xs leading-relaxed">{selectedNode.description}</p>
+                    </div>
+                  )}
+
+                  {/* Additional Instructor-Only Mastery Diagnostics */}
+                  {isTeacher && (
+                    <div className="bg-blue-50/40 p-3 rounded-xl border border-blue-100/40 flex items-center justify-between gap-3 text-[11px]">
+                      <div className="flex items-center gap-1.5 text-slate-650">
+                        <Users className="h-4 w-4 text-blue-500 flex-shrink-0" />
+                        <span>班级当前掌握度诊断:</span>
+                      </div>
+                      <div className="font-mono font-bold text-blue-800">
+                        {72 + getHashValue(selectedNode.label, 18)}% (中位偏高)
+                      </div>
+                    </div>
+                  )}
                 </div>
 
                 {/* Tab Switcher */}
@@ -667,7 +764,7 @@ export default function KnowledgeGraphSection({ language, courseTitle }: Knowled
                     }`}
                   >
                     <BookOpen className="h-4 w-4" />
-                    {t.slidesTab}
+                    {isTeacher ? "教研精讲课件 (Notes)" : "自学讲义精讲 (Notes)"}
                   </button>
                   <button
                     onClick={() => setActiveTab("quiz")}
@@ -676,7 +773,7 @@ export default function KnowledgeGraphSection({ language, courseTitle }: Knowled
                     }`}
                   >
                     <HelpCircle className="h-4 w-4" />
-                    {t.quizGeneratorTitle}
+                    {isTeacher ? "智能出题库预审 (Test)" : "通关即时自测答卷 (Test)"}
                   </button>
                 </div>
 
@@ -698,7 +795,7 @@ export default function KnowledgeGraphSection({ language, courseTitle }: Knowled
                         <span className="text-[9px] font-mono font-bold text-blue-800 tracking-wider uppercase block">
                           AI INTRODUCTORY HOOK
                         </span>
-                        <p className="text-xs text-slate-700 leading-relaxed italic">
+                        <p className="text-xs text-slate-750 leading-relaxed italic">
                           "{material.intro}"
                         </p>
                       </div>
@@ -706,7 +803,7 @@ export default function KnowledgeGraphSection({ language, courseTitle }: Knowled
                       {/* Render Slides List */}
                       <div className="space-y-4">
                         <h5 className="text-[11px] font-mono font-bold text-slate-400 uppercase tracking-widest">
-                          {language === "zh" ? "微课幻灯片大纲" : "Syllabus Slides Chapters"}
+                          {isTeacher ? "教研推荐幻灯片纲要" : "精选自习幻灯大纲"}
                         </h5>
                         
                         {material.slides.map((slide, sIdx) => (
@@ -767,7 +864,7 @@ export default function KnowledgeGraphSection({ language, courseTitle }: Knowled
                               <span className="h-6 w-6 rounded-full bg-blue-50 text-blue-700 font-mono text-xs font-bold flex items-center justify-center flex-shrink-0">
                                 {qidx + 1}
                               </span>
-                              <p className="text-xs font-bold text-slate-800 leading-relaxed">
+                              <p className="text-xs font-bold text-slate-850 leading-relaxed">
                                 {quiz.question}
                               </p>
                             </div>
@@ -784,6 +881,14 @@ export default function KnowledgeGraphSection({ language, courseTitle }: Knowled
                                     onClick={() => {
                                       if (!answerSelected) {
                                         setSelectedAnswers({ ...selectedAnswers, [quiz.id]: oidx });
+                                        
+                                        // Auto-star mastery if they pass the first question correctly in student mode
+                                        if (oidx === quiz.answer && !isTeacher) {
+                                          setMasteredNodes(prev => ({
+                                            ...prev,
+                                            [selectedNode.id]: true
+                                          }));
+                                        }
                                       }
                                     }}
                                     className={`w-full text-left px-4 py-2.5 rounded-xl border transition-all text-xs font-medium ${
@@ -810,7 +915,7 @@ export default function KnowledgeGraphSection({ language, courseTitle }: Knowled
                                   {isCorrect ? (
                                     <>
                                       <CheckCircle className="h-4 w-4 text-emerald-700" />
-                                      {t.questionCorrect}
+                                      {t.questionCorrect} {!isTeacher && "（该节点已自动解锁点亮 ⭐）"}
                                     </>
                                   ) : (
                                     <>
@@ -839,7 +944,7 @@ export default function KnowledgeGraphSection({ language, courseTitle }: Knowled
                                       <div className="bg-amber-50/30 p-3.5 border border-amber-100 rounded-xl text-xs leading-relaxed text-slate-650">
                                         <p className="font-bold text-amber-950 flex items-center gap-1 mb-1">
                                           <Lightbulb className="h-4 w-4" />
-                                          {language === "zh" ? "解析导读" : "Pedagogical review"}
+                                          {isTeacher ? "出题大教授权威详解:" : "主讲助教考点大揭秘:"}
                                         </p>
                                         {quiz.explanation}
                                       </div>

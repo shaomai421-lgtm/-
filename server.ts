@@ -50,10 +50,19 @@ function handleGeminiError(apiName: string, error: any) {
                           (error?.status === 429) ||
                           (error?.code === 429);
 
-  if (isQuotaExceeded) {
+  const isUnavailable = errorStr.includes("503") ||
+                        errorStr.includes("UNAVAILABLE") ||
+                        errorStr.includes("high demand") ||
+                        errorStr.includes("overloaded") ||
+                        (error?.status === "UNAVAILABLE") ||
+                        (error?.statusCode === 503) ||
+                        (error?.status === 503) ||
+                        (error?.code === 503);
+
+  if (isQuotaExceeded || isUnavailable) {
     // Suspend API calls for 5 minutes and use simulator
     apiSuspendedUntil = Date.now() + 5 * 60 * 1000;
-    console.warn(`[GEMINI STATUS] ${apiName} API rate limit / quota exceeded (429). Suspending live API calls for 5 minutes to conserve resources and auto-switching to high-fidelity Simulator.`);
+    console.warn(`[GEMINI STATUS] ${apiName} API rate limit / service unavailable (${isQuotaExceeded ? "429" : "503"}). Suspending live API calls for 5 minutes to conserve resources and auto-switching to high-fidelity Simulator.`);
   } else {
     // General warning to keep stderr clean and prevent test run failures
     console.warn(`[GEMINI STATUS] ${apiName} encountered an error:`, errorStr.substring(0, 500));

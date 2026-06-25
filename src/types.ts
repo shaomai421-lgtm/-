@@ -113,7 +113,9 @@ export type ActiveMenu =
   | "quizzes"
   | "learningPath"
   | "copilot"
-  | "resources";
+  | "resources"
+  | "homework"
+  | "classPractice";
 
 // Internationalization Resources Dictionary
 export const TRANSLATIONS = {
@@ -141,6 +143,8 @@ export const TRANSLATIONS = {
     menuLearningPath: "个性化路径规划",
     menuCopilot: "1-on-1 课程智能体",
     menuResources: "课程教学资源",
+    menuHomework: "作业与学业预警",
+    menuClassPractice: "随堂训练 & 闭环优化",
 
     // Dashboard Items
     agentStatus: "课程智能体矩阵状态",
@@ -256,6 +260,8 @@ export const TRANSLATIONS = {
     menuLearningPath: "Adaptive Learning Roadmaps",
     menuCopilot: "1-on-1 Interactive Agent",
     menuResources: "Course Resources",
+    menuHomework: "Homework & Intervention",
+    menuClassPractice: "Live Quiz & Classroom Optimization",
 
     // Dashboard Items
     agentStatus: "Agent Grid Status",
